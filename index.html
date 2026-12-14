@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Enviar mi ubicación</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: sans-serif; max-width: 480px; margin: 0 auto; padding: 20px; }
+  button, input, a.boton { box-sizing: border-box; width: 100%; padding: 14px; margin-top: 10px; font-size: 1rem; }
+  a.boton { display: block; text-align: center; border: 1px solid; border-radius: 8px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <h1>Mi ubicación</h1>
+  <p>Al abrir esta página se registra tu ubicación en este móvil. Solo se envía si tú pulsas un botón.</p>
+  <p id="estado"></p>
+
+  <button type="button" id="actualizar">Actualizar ubicación</button>
+  <div id="envio" hidden>
+    <button type="button" id="compartir">Compartir ubicación</button>
+    <input type="tel" id="telefono" placeholder="Teléfono del destinatario">
+    <a class="boton" id="sms">Enviar por SMS</a>
+    <input type="email" id="correo" placeholder="Correo del destinatario">
+    <a class="boton" id="mail">Enviar por correo</a>
+  </div>
+
+<script>
+const $ = id => document.getElementById(id);
+let mensaje = "";
+
+function prepararEnlaces() {
+  const texto = encodeURIComponent(mensaje);
+  $("sms").href = "sms:" + $("telefono").value.replace(/[^\d+]/g, "") + "?body=" + texto;
+  $("mail").href = "mailto:" + encodeURIComponent($("correo").value) +
+    "?subject=" + encodeURIComponent("Mi ubicación") + "&body=" + texto;
+}
+
+function registrar(pos) {
+  const lat = pos.coords.latitude.toFixed(6);
+  const lon = pos.coords.longitude.toFixed(6);
+  const precision = Math.round(pos.coords.accuracy);
+  const fecha = new Date(pos.timestamp).toLocaleString("es-ES");
+  const enlace = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`;
+
+  mensaje = `Estoy aquí (${fecha}, precisión ${precision} m): ${enlace}`;
+  $("estado").textContent = `Registrada: ${lat}, ${lon} (±${precision} m) el ${fecha}`;
+  try {
+    localStorage.setItem("ultimaUbicacion", JSON.stringify({ lat, lon, precision, fecha }));
+  } catch (e) {
+    $("estado").textContent += ". No se pudo guardar en el móvil.";
+  }
+  prepararEnlaces();
+  $("envio").hidden = false;
+}
+
+function obtener() {
+  if (!window.isSecureContext || !navigator.geolocation) {
+    $("estado").textContent = "La ubicación requiere abrir la página con HTTPS en un navegador compatible.";
+    return;
+  }
+  $("envio").hidden = true;
+  $("estado").textContent = "Buscando tu ubicación…";
+  navigator.geolocation.getCurrentPosition(registrar, error => {
+    $("estado").textContent = error.code === 1
+      ? "Permiso denegado. Actívalo para este sitio y para el navegador."
+      : "No se pudo obtener la ubicación. Comprueba el GPS y vuelve a intentarlo.";
+  }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+}
+
+$("actualizar").addEventListener("click", obtener);
+$("telefono").addEventListener("input", prepararEnlaces);
+$("correo").addEventListener("input", prepararEnlaces);
+$("compartir").addEventListener("click", async () => {
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: "Mi ubicación", text: mensaje });
+    } else {
+      await navigator.clipboard.writeText(mensaje);
+      $("estado").textContent = "Mensaje copiado. Pégalo donde quieras.";
+    }
+  } catch (e) {
+    if (e.name !== "AbortError") $("estado").textContent = "No se pudo compartir. Usa SMS o correo.";
+  }
+});
+
+obtener();
+</script>
+</body>
+</html>
